@@ -1,0 +1,1 @@
+{"root":["./src/app.tsx","./src/main.tsx","./src/types.ts","./src/api/client.ts","./src/components/sidebar.tsx","./src/lib/format.ts","./src/views/intakeform.tsx","./src/views/inventorytable.tsx","./src/views/kanbanboard.tsx","./src/views/techdetail.tsx"],"version":"5.9.3"}
