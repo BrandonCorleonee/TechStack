@@ -16,7 +16,7 @@ interface Props {
 const ESTADO_COLORS: Record<string, string> = {
   'Recibido': 'bg-zinc-500/15 text-zinc-400 border-zinc-500/30',
   'En Diagnóstico': 'bg-blue-500/15 text-blue-400 border-blue-500/30',
-  'Esp. Refacción': 'bg-amber-500/15 text-amber-400 border-amber-500/30',
+  'Esperando Refacción': 'bg-amber-500/15 text-amber-400 border-amber-500/30',
   'Listo': 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30',
   'Entregado': 'bg-zinc-700/40 text-zinc-500 border-zinc-700/40',
 }
@@ -26,12 +26,19 @@ function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: 
     <div className="flex items-center justify-between py-2.5 border-b border-white/5 last:border-0">
       <span className="text-sm text-zinc-300">{label}</span>
       <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
         onClick={() => onChange(!checked)}
-        className={`relative w-10 h-5.5 rounded-full transition-colors ${checked ? 'bg-emerald-500' : 'bg-zinc-700'}`}
-        style={{ height: '22px' }}
+        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200 ${
+          checked ? 'bg-emerald-500' : 'bg-zinc-700'
+        }`}
       >
-        <span className={`absolute top-0.5 w-4.5 h-4.5 rounded-full bg-white transition-transform shadow-sm ${checked ? 'translate-x-5' : 'translate-x-0.5'}`}
-          style={{ width: '18px', height: '18px' }} />
+        <span
+          className={`pointer-events-none inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${
+            checked ? 'translate-x-6' : 'translate-x-1'
+          }`}
+        />
       </button>
     </div>
   )
@@ -318,26 +325,37 @@ export default function TechDetail({ ordenId, onBack }: Props) {
         </div>
 
         {/* Agregar insumo */}
-        <div className="flex gap-2 mb-4">
-          <select value={addPiezaId} onChange={e => setAddPiezaId(e.target.value ? Number(e.target.value) : '')}
-            className="flex-1 px-3 py-2 bg-zinc-800/60 border border-white/10 rounded-lg text-sm text-zinc-200 focus:outline-none focus:border-emerald-500/50 transition-colors">
-            <option value="">Seleccionar pieza del inventario...</option>
-            {inventario.map(p => (
-              <option key={p.id} value={p.id} disabled={p.stock_actual === 0}>
-                [{p.sku}] {p.nombre} — Stock: {p.stock_actual} · ${p.precio_venta}
-                {p.stock_actual === 0 ? ' (Sin stock)' : ''}
-              </option>
-            ))}
-          </select>
-          <input type="number" min="1" value={addCantidad} onChange={e => setAddCantidad(e.target.value)}
-            className="w-20 px-3 py-2 bg-zinc-800/60 border border-white/10 rounded-lg text-sm text-zinc-200 font-mono tabular-nums focus:outline-none focus:border-emerald-500/50 text-center transition-colors"
-            placeholder="Cant." />
-          <button onClick={addInsumo} disabled={!addPiezaId || addLoading}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium bg-emerald-500 text-zinc-950 hover:bg-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed transition-colors active:scale-95">
-            {addLoading ? <Spinner size={14} className="animate-spin" /> : <Plus size={14} weight="bold" />}
-            Agregar
-          </button>
-        </div>
+<div className="flex flex-wrap sm:flex-nowrap items-center gap-2 mb-4">
+  <select
+    value={addPiezaId}
+    onChange={e => setAddPiezaId(e.target.value ? Number(e.target.value) : '')}
+    className="flex-1 min-w-0 w-full truncate px-3 py-2 bg-zinc-800/60 border border-white/10 rounded-lg text-sm text-zinc-200 focus:outline-none focus:border-emerald-500/50 transition-colors"
+  >
+    <option value="">Seleccionar pieza del inventario...</option>
+    {inventario.map(p => (
+      <option key={p.id} value={p.id} disabled={p.stock_actual === 0}>
+        [{p.sku}] {p.nombre} — Stock: {p.stock_actual} · ${p.precio_venta}
+        {p.stock_actual === 0 ? ' (Sin stock)' : ''}
+      </option>
+    ))}
+  </select>
+  <input
+    type="number"
+    min="1"
+    value={addCantidad}
+    onChange={e => setAddCantidad(e.target.value)}
+    className="w-20 shrink-0 px-3 py-2 bg-zinc-800/60 border border-white/10 rounded-lg text-sm text-zinc-200 font-mono tabular-nums focus:outline-none focus:border-emerald-500/50 text-center transition-colors"
+    placeholder="Cant."
+  />
+  <button
+    onClick={addInsumo}
+    disabled={!addPiezaId || addLoading}
+    className="shrink-0 flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium bg-emerald-500 text-zinc-950 hover:bg-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed transition-colors active:scale-95"
+  >
+    {addLoading ? <Spinner size={14} className="animate-spin" /> : <Plus size={14} weight="bold" />}
+    Agregar
+  </button>
+</div>
 
         {addError && (
           <div className="mb-4 flex items-start gap-2 px-3 py-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-xs">

@@ -1,14 +1,14 @@
 ﻿export type EstadoOrden =
   | "Recibido"
   | "En Diagnóstico"
-  | "Esp. Refacción"
+  | "Esperando Refacción"
   | "Listo"
   | "Entregado";
 
 export const ESTADOS_ORDEN: EstadoOrden[] = [
   "Recibido",
   "En Diagnóstico",
-  "Esp. Refacción",
+  "Esperando Refacción",
   "Listo",
   "Entregado",
 ];
