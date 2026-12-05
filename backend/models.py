@@ -58,6 +58,18 @@ class CategoriaPieza(str, enum.Enum):
     CONSUMIBLES = "Consumibles"
 
 
+class Usuario(Base):
+    """Technician or administrator user account."""
+
+    __tablename__ = "usuarios"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    username: Mapped[str] = mapped_column(String(50), unique=True, index=True, nullable=False)
+    nombre_completo: Mapped[str] = mapped_column(String(100), nullable=False)
+    rol: Mapped[str] = mapped_column(String(30), default="tecnico", nullable=False)
+    hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)
+
+
 class Cliente(Base):
     """Customer registered in the technical service workshop."""
 
@@ -114,7 +126,7 @@ class Equipo(Base):
 
 
 class OrdenServicio(Base):
-    """Service order linking a client, an equipment unit, diagnostics, and parts."""
+    """Service order linking a client, an equipment unit, assigned technician, diagnostics, and parts."""
 
     __tablename__ = "ordenes_servicio"
     __table_args__ = (
@@ -136,6 +148,12 @@ class OrdenServicio(Base):
         Integer,
         ForeignKey("equipos.id", ondelete="CASCADE"),
         nullable=False,
+        index=True,
+    )
+    tecnico_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey("usuarios.id", ondelete="SET NULL"),
+        nullable=True,
         index=True,
     )
     estado: Mapped[EstadoOrden] = mapped_column(
@@ -161,6 +179,7 @@ class OrdenServicio(Base):
 
     cliente: Mapped[Cliente] = relationship(back_populates="ordenes")
     equipo: Mapped[Equipo] = relationship(back_populates="ordenes")
+    tecnico: Mapped[Usuario | None] = relationship("Usuario")
     checklist: Mapped[ChecklistDiagnostico | None] = relationship(
         back_populates="orden",
         uselist=False,
@@ -273,12 +292,3 @@ class DetalleInsumos(Base):
 
     orden: Mapped[OrdenServicio] = relationship(back_populates="detalles_insumos")
     pieza: Mapped[InventarioPiezas] = relationship(back_populates="detalles_insumos")
-
-class Usuario(Base):
-    __tablename__ = "usuarios"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
-    username: Mapped[str] = mapped_column(String(50), unique=True, index=True, nullable=False)
-    nombre_completo: Mapped[str] = mapped_column(String(100), nullable=False)
-    rol: Mapped[str] = mapped_column(String(30), default="tecnico", nullable=False)
-    hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)

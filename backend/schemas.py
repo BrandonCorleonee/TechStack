@@ -15,6 +15,37 @@ except ImportError:
 
 
 # ---------------------------------------------------------------------------
+# Usuario
+# ---------------------------------------------------------------------------
+
+
+class UsuarioRead(BaseModel):
+    """Serialized technician or administrator profile (without password hash)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    username: str
+    nombre_completo: str
+    rol: str
+
+
+class UsuarioCreate(BaseModel):
+    """Payload for administrator to register a new technician."""
+
+    username: str = Field(..., min_length=3, max_length=50)
+    nombre_completo: str = Field(..., min_length=2, max_length=100)
+    password: str = Field(..., min_length=4, max_length=100)
+    rol: str = Field(default="tecnico", max_length=30)
+
+
+class TransferirOrdenRequest(BaseModel):
+    """Payload to transfer ownership of a service order to another technician."""
+
+    nuevo_tecnico_id: int = Field(..., gt=0)
+
+
+# ---------------------------------------------------------------------------
 # Cliente
 # ---------------------------------------------------------------------------
 
@@ -284,6 +315,7 @@ class OrdenServicioBase(BaseModel):
     folio: str = Field(..., min_length=1, max_length=30)
     cliente_id: int = Field(..., gt=0)
     equipo_id: int = Field(..., gt=0)
+    tecnico_id: int | None = None
     estado: EstadoOrden = EstadoOrden.RECIBIDO
     falla_reportada: str = Field(..., min_length=1)
     diagnostico_tecnico: str | None = None
@@ -332,6 +364,7 @@ class OrdenServicioRead(OrdenServicioBase):
 
     id: int
     fecha_ingreso: datetime
+    tecnico: UsuarioRead | None = None
 
 
 class OrdenServicioDetailRead(OrdenServicioRead):

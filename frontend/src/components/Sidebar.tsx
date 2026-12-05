@@ -5,9 +5,10 @@ import {
   Package,
   WarningCircle,
   Cpu,
+  Users,
 } from "@phosphor-icons/react";
 
-export type AppView = "kanban" | "intake" | "detail" | "inventory";
+export type AppView = "kanban" | "intake" | "detail" | "inventory" | "team";
 
 interface SidebarProps {
   activeView: AppView;
@@ -15,6 +16,7 @@ interface SidebarProps {
   lowStockCount: number;
   selectedFolio?: string;
   apiOnline: boolean | null;
+  isAdmin?: boolean;
 }
 
 export function Sidebar({
@@ -23,6 +25,7 @@ export function Sidebar({
   lowStockCount,
   selectedFolio,
   apiOnline,
+  isAdmin = false,
 }: SidebarProps) {
   const navItems: Array<{
     id: AppView;
@@ -55,10 +58,19 @@ export function Sidebar({
       badge: lowStockCount > 0 ? lowStockCount : undefined,
       badgeTone: "amber",
     },
+    ...(isAdmin
+      ? [
+          {
+            id: "team" as AppView,
+            label: "Equipo / Usuarios",
+            icon: Users,
+          },
+        ]
+      : []),
   ];
 
   return (
-    <aside className="w-full md:w-64 shrink-0 border-b md:border-b-0 md:border-r border-white/10 bg-zinc-950 flex flex-col justify-between">
+    <aside className="w-full md:w-64 shrink-0 border-b md:border-b-0 md:border-r border-white/10 bg-zinc-950 flex flex-col justify-between md:fixed md:inset-y-0 md:left-0">
       <div>
         <div className="h-16 px-5 border-b border-white/10 flex items-center gap-3">
           <div className="h-8 w-8 rounded-md bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">

@@ -2,15 +2,26 @@
 import {
   FilePdf, Trash, Plus, ArrowLeft, Spinner, Warning,
   CheckCircle, XCircle, ThermometerSimple, HardDrive,
-  Broom, Wrench, Lightning, Note, Package
+  Broom, Wrench, Lightning, Note, Package, User,
+  ArrowsLeftRight, LockKey
 } from '@phosphor-icons/react'
 import { api, ApiError } from '../api/client'
-import type { OrdenServicio, ChecklistDiagnostico, DetalleInsumo, InventarioPieza, ChecklistUpdatePayload } from '../types'
+import type { AuthUser } from '../api/client'
+import type {
+  OrdenServicio,
+  ChecklistDiagnostico,
+  DetalleInsumo,
+  InventarioPieza,
+  ChecklistUpdatePayload,
+  Usuario,
+} from '../types'
 import { formatCurrency, formatShortDate } from '../lib/format'
 
 interface Props {
   ordenId: number
+  currentUser?: AuthUser | null
   onBack: () => void
+  onOrderUpdated?: () => void
 }
 
 const ESTADO_COLORS: Record<string, string> = {
@@ -21,7 +32,17 @@ const ESTADO_COLORS: Record<string, string> = {
   'Entregado': 'bg-zinc-700/40 text-zinc-500 border-zinc-700/40',
 }
 
-function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
+function Toggle({
+  checked,
+  onChange,
+  label,
+  disabled = false,
+}: {
+  checked: boolean
+  onChange: (v: boolean) => void
+  label: string
+  disabled?: boolean
+}) {
   return (
     <div className="flex items-center justify-between py-2.5 border-b border-white/5 last:border-0">
       <span className="text-sm text-zinc-300">{label}</span>
@@ -29,10 +50,11 @@ function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: 
         type="button"
         role="switch"
         aria-checked={checked}
-        onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200 ${
-          checked ? 'bg-emerald-500' : 'bg-zinc-700'
-        }`}
+        disabled={disabled}
+        onClick={() => !disabled && onChange(!checked)}
+        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200 ${
+          disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
+        } ${checked ? 'bg-emerald-500' : 'bg-zinc-700'}`}
       >
         <span
           className={`pointer-events-none inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-200 ${
@@ -62,13 +84,20 @@ function HealthBar({ value, label }: { value: number | null; label: string }) {
   )
 }
 
-export default function TechDetail({ ordenId, onBack }: Props) {
+export default function TechDetail({ ordenId, currentUser, onBack, onOrderUpdated }: Props) {
   const [orden, setOrden] = useState<OrdenServicio | null>(null)
   const [checklist, setChecklist] = useState<ChecklistDiagnostico | null>(null)
   const [insumos, setInsumos] = useState<DetalleInsumo[]>([])
   const [inventario, setInventario] = useState<InventarioPieza[]>([])
+  const [usuarios, setUsuarios] = useState<Usuario[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+
+  // Transferencia de trabajo
+  const [targetTecnicoId, setTargetTecnicoId] = useState<number | ''>('')
+  const [transferring, setTransferring] = useState(false)
+  const [transferError, setTransferError] = useState<string | null>(null)
+  const [transferOk, setTransferOk] = useState(false)
 
   // Checklist edit state
   const [checkDirty, setCheckDirty] = useState(false)
@@ -95,10 +124,16 @@ export default function TechDetail({ ordenId, onBack }: Props) {
     setLoading(true)
     setError(null)
     try {
-      const [o, inv] = await Promise.all([api.getOrden(ordenId), api.listInventario()])
+      const [o, inv, users] = await Promise.all([
+        api.getOrden(ordenId),
+        api.listInventario(),
+        api.listUsuarios().catch(() => [] as Usuario[]),
+      ])
       setOrden(o)
       setInsumos(o.detalles_insumos || [])
       setInventario(inv)
+      setUsuarios(users)
+      setTargetTecnicoId(o.tecnico_id ?? '')
       const cl = o.checklist
       if (cl) {
         setChecklist(cl)
@@ -120,6 +155,25 @@ export default function TechDetail({ ordenId, onBack }: Props) {
   }, [ordenId])
 
   useEffect(() => { loadData() }, [loadData])
+
+  const handleTransfer = async () => {
+    if (!targetTecnicoId || targetTecnicoId === orden?.tecnico_id) return
+    setTransferring(true)
+    setTransferError(null)
+    setTransferOk(false)
+    try {
+      await api.transferirOrden(ordenId, Number(targetTecnicoId))
+      setTransferOk(true)
+      await loadData()
+      onOrderUpdated?.()
+      setTimeout(() => setTransferOk(false), 2500)
+    } catch (err) {
+      if (err instanceof ApiError) setTransferError(err.message)
+      else setTransferError('No se pudo transferir la orden.')
+    } finally {
+      setTransferring(false)
+    }
+  }
 
   const handleCheckChange = (key: string, val: string | boolean) => {
     setCheckForm(p => ({ ...p, [key]: val }))
@@ -161,6 +215,7 @@ export default function TechDetail({ ordenId, onBack }: Props) {
       setAddPiezaId('')
       setAddCantidad('1')
       await loadData()
+      onOrderUpdated?.()
     } catch (err) {
       if (err instanceof ApiError) setAddError(err.message)
       else setAddError('Error al agregar insumo.')
@@ -174,6 +229,7 @@ export default function TechDetail({ ordenId, onBack }: Props) {
     try {
       await api.removeInsumoFromOrden(ordenId, detalleId)
       await loadData()
+      onOrderUpdated?.()
     } catch { /* silent */ }
     finally { setDeletingId(null) }
   }
@@ -198,12 +254,18 @@ export default function TechDetail({ ordenId, onBack }: Props) {
     </div>
   )
 
+  const isLocked =
+    Boolean(orden.tecnico) &&
+    Boolean(currentUser) &&
+    orden.tecnico?.username !== currentUser?.username &&
+    currentUser?.rol !== 'admin'
+
   const cl = checklist
 
   return (
     <div className="max-w-4xl mx-auto px-6 py-8 space-y-6">
       {/* Header */}
-      <div className="flex items-start justify-between">
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex items-center gap-4">
           <button onClick={onBack} className="p-2 rounded-lg border border-white/10 text-zinc-400 hover:text-zinc-200 hover:border-white/20 transition-colors active:scale-95">
             <ArrowLeft size={16} />
@@ -226,8 +288,69 @@ export default function TechDetail({ ordenId, onBack }: Props) {
         </a>
       </div>
 
+      {/* Asignación Exclusiva y Transferencia de Trabajo */}
+      <div className="bg-zinc-900/80 border border-white/10 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="p-2 rounded-lg bg-emerald-500/10 border border-emerald-500/25">
+            <User size={16} weight="fill" className="text-emerald-400" />
+          </div>
+          <div>
+            <p className="text-[11px] uppercase tracking-wider text-zinc-500 font-medium">
+              Responsable asignado
+            </p>
+            <p className="text-sm font-medium text-zinc-100">
+              {orden.tecnico ? orden.tecnico.nombre_completo : 'Sin técnico asignado'}
+              {orden.tecnico && (
+                <span className="ml-2 text-xs font-mono text-zinc-500">(@{orden.tecnico.username})</span>
+              )}
+            </p>
+          </div>
+        </div>
+
+        {!isLocked && usuarios.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={targetTecnicoId}
+              onChange={e => setTargetTecnicoId(e.target.value ? Number(e.target.value) : '')}
+              className="px-3 py-1.5 bg-zinc-800/70 border border-white/10 rounded-lg text-xs text-zinc-200 focus:outline-none focus:border-emerald-500/50"
+            >
+              <option value="">Seleccionar trabajador...</option>
+              {usuarios.map(u => (
+                <option key={u.id} value={u.id}>
+                  {u.nombre_completo} ({u.rol})
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              disabled={!targetTecnicoId || targetTecnicoId === orden.tecnico_id || transferring}
+              onClick={handleTransfer}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-zinc-800 border border-white/15 text-zinc-200 hover:border-emerald-500/40 hover:text-emerald-300 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            >
+              {transferring ? <Spinner size={13} className="animate-spin" /> : <ArrowsLeftRight size={13} />}
+              {transferOk ? 'Transferida' : 'Transferir trabajo'}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {transferError && (
+        <div className="flex items-center gap-2 px-3 py-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-xs">
+          <Warning size={14} weight="fill" /> {transferError}
+        </div>
+      )}
+
+      {isLocked && (
+        <div className="flex items-center gap-2.5 px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs">
+          <LockKey size={16} weight="fill" className="shrink-0" />
+          <span>
+            Esta orden está siendo atendida por <strong>{orden.tecnico?.nombre_completo}</strong>. Modo solo lectura para evitar duplicidad; solicita que te transfiera el trabajo para editarla.
+          </span>
+        </div>
+      )}
+
       {/* Falla y Diagnostico */}
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="bg-zinc-900/80 border border-white/10 rounded-xl p-5">
           <p className="text-xs text-zinc-500 font-medium mb-2">Falla reportada</p>
           <p className="text-sm text-zinc-300 leading-relaxed">{orden.falla_reportada || '--'}</p>
@@ -245,11 +368,13 @@ export default function TechDetail({ ordenId, onBack }: Props) {
             <Wrench size={16} className="text-emerald-500" />
             <h2 className="text-sm font-medium text-zinc-200">Checklist de Mantenimiento</h2>
           </div>
-          <button onClick={saveChecklist} disabled={!checkDirty || checkSaving}
-            className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-medium bg-emerald-500 text-zinc-950 hover:bg-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed transition-colors active:scale-95">
-            {checkSaving ? <Spinner size={12} className="animate-spin" /> : checkOk ? <CheckCircle size={12} weight="fill" /> : null}
-            {checkSaving ? 'Guardando...' : checkOk ? 'Guardado' : 'Guardar cambios'}
-          </button>
+          {!isLocked && (
+            <button onClick={saveChecklist} disabled={!checkDirty || checkSaving}
+              className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-medium bg-emerald-500 text-zinc-950 hover:bg-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed transition-colors active:scale-95">
+              {checkSaving ? <Spinner size={12} className="animate-spin" /> : checkOk ? <CheckCircle size={12} weight="fill" /> : null}
+              {checkSaving ? 'Guardando...' : checkOk ? 'Guardado' : 'Guardar cambios'}
+            </button>
+          )}
         </div>
 
         {checkError && (
@@ -258,7 +383,7 @@ export default function TechDetail({ ordenId, onBack }: Props) {
           </div>
         )}
 
-        <div className="grid grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* Left — metricas numericas */}
           <div className="space-y-5">
             <div>
@@ -267,8 +392,8 @@ export default function TechDetail({ ordenId, onBack }: Props) {
                 <span className="text-xs text-zinc-500 font-medium">Salud de almacenamiento</span>
               </div>
               <HealthBar value={checkForm.salud_almacenamiento_pct !== '' ? parseFloat(checkForm.salud_almacenamiento_pct) : (cl?.salud_almacenamiento_pct ?? null)} label="" />
-              <input type="number" min="0" max="100"
-                className="mt-2 w-full px-3 py-2 bg-zinc-800/60 border border-white/10 rounded-lg text-sm font-mono tabular-nums text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-emerald-500/50 transition-colors"
+              <input type="number" min="0" max="100" disabled={isLocked}
+                className="mt-2 w-full px-3 py-2 bg-zinc-800/60 border border-white/10 rounded-lg text-sm font-mono tabular-nums text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-emerald-500/50 disabled:opacity-50 transition-colors"
                 placeholder="% salud (0-100)" value={checkForm.salud_almacenamiento_pct}
                 onChange={e => handleCheckChange('salud_almacenamiento_pct', e.target.value)} />
             </div>
@@ -278,8 +403,8 @@ export default function TechDetail({ ordenId, onBack }: Props) {
                 <span className="text-xs text-zinc-500 font-medium">Temperatura CPU en reposo</span>
               </div>
               <div className="relative">
-                <input type="number" min="0" max="120"
-                  className={`w-full px-3 py-2.5 bg-zinc-800/60 border border-white/10 rounded-lg text-sm font-mono tabular-nums placeholder-zinc-600 focus:outline-none focus:border-emerald-500/50 transition-colors ${tempColor(checkForm.temp_cpu_idle_c)}`}
+                <input type="number" min="0" max="120" disabled={isLocked}
+                  className={`w-full px-3 py-2.5 bg-zinc-800/60 border border-white/10 rounded-lg text-sm font-mono tabular-nums placeholder-zinc-600 focus:outline-none focus:border-emerald-500/50 disabled:opacity-50 transition-colors ${tempColor(checkForm.temp_cpu_idle_c)}`}
                   placeholder="Temperatura en C" value={checkForm.temp_cpu_idle_c}
                   onChange={e => handleCheckChange('temp_cpu_idle_c', e.target.value)} />
                 <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-zinc-600">°C</span>
@@ -294,11 +419,11 @@ export default function TechDetail({ ordenId, onBack }: Props) {
               <span className="text-xs text-zinc-500 font-medium">Verificaciones</span>
             </div>
             <div className="space-y-0">
-              <Toggle checked={checkForm.limpieza_interna_ok} onChange={v => handleCheckChange('limpieza_interna_ok', v)}
+              <Toggle disabled={isLocked} checked={checkForm.limpieza_interna_ok} onChange={v => handleCheckChange('limpieza_interna_ok', v)}
                 label="Limpieza interna" />
-              <Toggle checked={checkForm.cambio_pasta_termica} onChange={v => handleCheckChange('cambio_pasta_termica', v)}
+              <Toggle disabled={isLocked} checked={checkForm.cambio_pasta_termica} onChange={v => handleCheckChange('cambio_pasta_termica', v)}
                 label="Cambio de pasta termica" />
-              <Toggle checked={checkForm.prueba_estres_ok} onChange={v => handleCheckChange('prueba_estres_ok', v)}
+              <Toggle disabled={isLocked} checked={checkForm.prueba_estres_ok} onChange={v => handleCheckChange('prueba_estres_ok', v)}
                 label="Prueba de estres" />
             </div>
 
@@ -307,8 +432,8 @@ export default function TechDetail({ ordenId, onBack }: Props) {
                 <Note size={14} className="text-zinc-500" />
                 <span className="text-xs text-zinc-500 font-medium">Notas tecnicas</span>
               </div>
-              <textarea rows={3}
-                className="w-full px-3 py-2.5 bg-zinc-800/60 border border-white/10 rounded-lg text-sm text-zinc-300 placeholder-zinc-600 focus:outline-none focus:border-emerald-500/50 resize-none transition-colors"
+              <textarea rows={3} disabled={isLocked}
+                className="w-full px-3 py-2.5 bg-zinc-800/60 border border-white/10 rounded-lg text-sm text-zinc-300 placeholder-zinc-600 focus:outline-none focus:border-emerald-500/50 disabled:opacity-50 resize-none transition-colors"
                 placeholder="Observaciones adicionales..."
                 value={checkForm.notas_tecnicas}
                 onChange={e => handleCheckChange('notas_tecnicas', e.target.value)} />
@@ -325,37 +450,39 @@ export default function TechDetail({ ordenId, onBack }: Props) {
         </div>
 
         {/* Agregar insumo */}
-<div className="flex flex-wrap sm:flex-nowrap items-center gap-2 mb-4">
-  <select
-    value={addPiezaId}
-    onChange={e => setAddPiezaId(e.target.value ? Number(e.target.value) : '')}
-    className="flex-1 min-w-0 w-full truncate px-3 py-2 bg-zinc-800/60 border border-white/10 rounded-lg text-sm text-zinc-200 focus:outline-none focus:border-emerald-500/50 transition-colors"
-  >
-    <option value="">Seleccionar pieza del inventario...</option>
-    {inventario.map(p => (
-      <option key={p.id} value={p.id} disabled={p.stock_actual === 0}>
-        [{p.sku}] {p.nombre} — Stock: {p.stock_actual} · ${p.precio_venta}
-        {p.stock_actual === 0 ? ' (Sin stock)' : ''}
-      </option>
-    ))}
-  </select>
-  <input
-    type="number"
-    min="1"
-    value={addCantidad}
-    onChange={e => setAddCantidad(e.target.value)}
-    className="w-20 shrink-0 px-3 py-2 bg-zinc-800/60 border border-white/10 rounded-lg text-sm text-zinc-200 font-mono tabular-nums focus:outline-none focus:border-emerald-500/50 text-center transition-colors"
-    placeholder="Cant."
-  />
-  <button
-    onClick={addInsumo}
-    disabled={!addPiezaId || addLoading}
-    className="shrink-0 flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium bg-emerald-500 text-zinc-950 hover:bg-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed transition-colors active:scale-95"
-  >
-    {addLoading ? <Spinner size={14} className="animate-spin" /> : <Plus size={14} weight="bold" />}
-    Agregar
-  </button>
-</div>
+        {!isLocked && (
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 mb-4">
+            <select
+              value={addPiezaId}
+              onChange={e => setAddPiezaId(e.target.value ? Number(e.target.value) : '')}
+              className="flex-1 min-w-0 w-full truncate px-3 py-2 bg-zinc-800/60 border border-white/10 rounded-lg text-sm text-zinc-200 focus:outline-none focus:border-emerald-500/50 transition-colors"
+            >
+              <option value="">Seleccionar pieza del inventario...</option>
+              {inventario.map(p => (
+                <option key={p.id} value={p.id} disabled={p.stock_actual === 0}>
+                  [{p.sku}] {p.nombre} — Stock: {p.stock_actual} · ${p.precio_venta}
+                  {p.stock_actual === 0 ? ' (Sin stock)' : ''}
+                </option>
+              ))}
+            </select>
+            <input
+              type="number"
+              min="1"
+              value={addCantidad}
+              onChange={e => setAddCantidad(e.target.value)}
+              className="w-20 shrink-0 px-3 py-2 bg-zinc-800/60 border border-white/10 rounded-lg text-sm text-zinc-200 font-mono tabular-nums focus:outline-none focus:border-emerald-500/50 text-center transition-colors"
+              placeholder="Cant."
+            />
+            <button
+              onClick={addInsumo}
+              disabled={!addPiezaId || addLoading}
+              className="shrink-0 flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium bg-emerald-500 text-zinc-950 hover:bg-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed transition-colors active:scale-95"
+            >
+              {addLoading ? <Spinner size={14} className="animate-spin" /> : <Plus size={14} weight="bold" />}
+              Agregar
+            </button>
+          </div>
+        )}
 
         {addError && (
           <div className="mb-4 flex items-start gap-2 px-3 py-2.5 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-xs">
@@ -374,7 +501,7 @@ export default function TechDetail({ ordenId, onBack }: Props) {
                   <th className="text-right px-4 py-2.5 text-xs text-zinc-500 font-medium">Cant.</th>
                   <th className="text-right px-4 py-2.5 text-xs text-zinc-500 font-medium">P. Unitario</th>
                   <th className="text-right px-4 py-2.5 text-xs text-zinc-500 font-medium">Subtotal</th>
-                  <th className="px-3 py-2.5" />
+                  {!isLocked && <th className="px-3 py-2.5" />}
                 </tr>
               </thead>
               <tbody>
@@ -387,12 +514,14 @@ export default function TechDetail({ ordenId, onBack }: Props) {
                     <td className="px-4 py-3 text-right font-mono tabular-nums text-zinc-300">{d.cantidad}</td>
                     <td className="px-4 py-3 text-right font-mono tabular-nums text-zinc-300">{formatCurrency(d.precio_unitario_aplicado)}</td>
                     <td className="px-4 py-3 text-right font-mono tabular-nums text-zinc-200 font-medium">{formatCurrency(Number(d.cantidad) * Number(d.precio_unitario_aplicado))}</td>
-                    <td className="px-3 py-3">
-                      <button onClick={() => removeInsumo(d.id)} disabled={deletingId === d.id}
-                        className="p-1.5 rounded-md text-zinc-600 hover:text-red-400 hover:bg-red-500/10 transition-colors active:scale-95">
-                        {deletingId === d.id ? <Spinner size={14} className="animate-spin" /> : <Trash size={14} />}
-                      </button>
-                    </td>
+                    {!isLocked && (
+                      <td className="px-3 py-3">
+                        <button onClick={() => removeInsumo(d.id)} disabled={deletingId === d.id}
+                          className="p-1.5 rounded-md text-zinc-600 hover:text-red-400 hover:bg-red-500/10 transition-colors active:scale-95">
+                          {deletingId === d.id ? <Spinner size={14} className="animate-spin" /> : <Trash size={14} />}
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -426,7 +555,7 @@ export default function TechDetail({ ordenId, onBack }: Props) {
 
       {/* Badges checklist resumen */}
       {cl && (
-        <div className="grid grid-cols-5 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
           {[
             { label: 'Limpieza', ok: cl.limpieza_interna_ok, icon: Broom },
             { label: 'Pasta termica', ok: cl.cambio_pasta_termica, icon: Wrench },

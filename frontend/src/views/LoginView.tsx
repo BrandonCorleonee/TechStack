@@ -8,7 +8,7 @@ interface Props {
 }
 
 export default function LoginView({ onLoginSuccess }: Props) {
-  const [username, setUsername] = useState('admin')
+  const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -50,7 +50,7 @@ export default function LoginView({ onLoginSuccess }: Props) {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
           <div>
             <label className="block text-xs text-zinc-400 mb-1.5">Usuario</label>
             <div className="relative">
@@ -58,10 +58,11 @@ export default function LoginView({ onLoginSuccess }: Props) {
               <input
                 type="text"
                 required
+                autoComplete="off"
                 value={username}
                 onChange={e => setUsername(e.target.value)}
-                className="w-full pl-9 pr-3 py-2.5 bg-zinc-800/60 border border-white/10 rounded-lg text-sm text-zinc-200 focus:outline-none focus:border-emerald-500/50"
-                placeholder="admin"
+                className="w-full pl-9 pr-3 py-2.5 bg-zinc-800/60 border border-white/10 rounded-lg text-sm text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-emerald-500/50"
+                placeholder="Ingresa tu usuario"
               />
             </div>
           </div>
@@ -73,10 +74,11 @@ export default function LoginView({ onLoginSuccess }: Props) {
               <input
                 type="password"
                 required
+                autoComplete="new-password"
                 value={password}
                 onChange={e => setPassword(e.target.value)}
-                className="w-full pl-9 pr-3 py-2.5 bg-zinc-800/60 border border-white/10 rounded-lg text-sm text-zinc-200 focus:outline-none focus:border-emerald-500/50"
-                placeholder="••••••••••••"
+                className="w-full pl-9 pr-3 py-2.5 bg-zinc-800/60 border border-white/10 rounded-lg text-sm text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-emerald-500/50"
+                placeholder="Ingresa tu contraseña"
               />
             </div>
           </div>
@@ -90,10 +92,6 @@ export default function LoginView({ onLoginSuccess }: Props) {
             {loading ? 'Verificando...' : 'Iniciar Sesión'}
           </button>
         </form>
-
-        <p className="mt-6 text-center text-[11px] text-zinc-600 font-mono">
-          Demo: admin / techstack2026
-        </p>
       </div>
     </div>
   )

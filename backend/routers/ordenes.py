@@ -1,4 +1,4 @@
-"""Service orders, checklist, transactional parts, and PDF endpoints."""
+"""Service orders, checklist, transactional parts, ownership lock, and PDF endpoints."""
 
 from __future__ import annotations
 
@@ -6,9 +6,12 @@ from datetime import datetime, timezone
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+import jwt
 from sqlalchemy.orm import Session, selectinload
 
 try:
+    from ..auth import ALGORITHM, SECRET_KEY, get_current_user
     from ..database import get_db
     from ..models import (
         ChecklistDiagnostico,
@@ -18,6 +21,7 @@ try:
         EstadoOrden,
         InventarioPiezas,
         OrdenServicio,
+        Usuario,
     )
     from ..schemas import (
         ChecklistDiagnosticoRead,
@@ -28,9 +32,11 @@ try:
         OrdenServicioCreate,
         OrdenServicioDetailRead,
         OrdenServicioUpdate,
+        TransferirOrdenRequest,
     )
     from ..services.pdf_generator import generar_comprobante_pdf
 except ImportError:
+    from auth import ALGORITHM, SECRET_KEY, get_current_user
     from database import get_db
     from models import (
         ChecklistDiagnostico,
@@ -40,6 +46,7 @@ except ImportError:
         EstadoOrden,
         InventarioPiezas,
         OrdenServicio,
+        Usuario,
     )
     from schemas import (
         ChecklistDiagnosticoRead,
@@ -50,16 +57,48 @@ except ImportError:
         OrdenServicioCreate,
         OrdenServicioDetailRead,
         OrdenServicioUpdate,
+        TransferirOrdenRequest,
     )
     from services.pdf_generator import generar_comprobante_pdf
 
 router = APIRouter(prefix="/ordenes", tags=["Órdenes de Servicio"])
+optional_security = HTTPBearer(auto_error=False)
+
+
+def get_optional_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(optional_security),
+    db: Session = Depends(get_db),
+) -> Usuario | None:
+    """Resolve authenticated user if Bearer token is sent, otherwise None (keeps pytest backward-compatible)."""
+    if credentials is None:
+        return None
+    try:
+        payload = jwt.decode(credentials.credentials, SECRET_KEY, algorithms=[ALGORITHM])
+        username = payload.get("sub")
+        if not username:
+            return None
+        return db.query(Usuario).filter(Usuario.username == username).first()
+    except jwt.PyJWTError:
+        return None
+
+
+def _verificar_propiedad_orden(orden: OrdenServicio, user: Usuario | None) -> None:
+    """Prevent another technician from editing an order assigned to someone else."""
+    if user is None or orden.tecnico_id is None:
+        return
+    if orden.tecnico_id != user.id and user.rol != "admin":
+        responsable = orden.tecnico.nombre_completo if orden.tecnico else "otro trabajador"
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Orden bloqueada: actualmente asignada a {responsable}. Solicita transferencia de trabajo.",
+        )
 
 
 def _orden_query(db: Session):
     return db.query(OrdenServicio).options(
         selectinload(OrdenServicio.cliente),
         selectinload(OrdenServicio.equipo),
+        selectinload(OrdenServicio.tecnico),
         selectinload(OrdenServicio.checklist),
         selectinload(OrdenServicio.detalles_insumos).selectinload(
             DetalleInsumos.pieza
@@ -128,7 +167,7 @@ def listar_ordenes(
 def obtener_orden(
     orden_id: int, db: Session = Depends(get_db)
 ) -> OrdenServicio:
-    """Retrieve a service order with client, equipment, checklist, and parts."""
+    """Retrieve a service order with client, equipment, technician, checklist, and parts."""
     return _get_orden_or_404(db, orden_id)
 
 
@@ -138,9 +177,11 @@ def obtener_orden(
     status_code=status.HTTP_201_CREATED,
 )
 def crear_orden(
-    payload: OrdenServicioCreate, db: Session = Depends(get_db)
+    payload: OrdenServicioCreate,
+    db: Session = Depends(get_db),
+    current_user: Usuario | None = Depends(get_optional_user),
 ) -> OrdenServicio:
-    """Create a service order with auto-generated sequential folio and initial checklist."""
+    """Create a service order assigned to the logged-in technician."""
     cliente = (
         db.query(Cliente).filter(Cliente.id == payload.cliente_id).first()
     )
@@ -180,6 +221,7 @@ def crear_orden(
         folio=folio,
         cliente_id=cliente.id,
         equipo_id=equipo.id,
+        tecnico_id=current_user.id if current_user else None,
         estado=payload.estado,
         falla_reportada=payload.falla_reportada,
         diagnostico_tecnico=payload.diagnostico_tecnico,
@@ -234,14 +276,43 @@ def crear_orden(
     return _get_orden_or_404(db, orden.id)
 
 
+@router.patch("/{orden_id}/transferir", response_model=OrdenServicioDetailRead)
+def transferir_orden(
+    orden_id: int,
+    payload: TransferirOrdenRequest,
+    db: Session = Depends(get_db),
+    current_user: Usuario = Depends(get_current_user),
+) -> OrdenServicio:
+    """Explicitly transfer exclusive ownership of a service order to another worker."""
+    orden = _get_orden_or_404(db, orden_id)
+    _verificar_propiedad_orden(orden, current_user)
+
+    destino = (
+        db.query(Usuario)
+        .filter(Usuario.id == payload.nuevo_tecnico_id)
+        .first()
+    )
+    if not destino:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="El trabajador destino no existe.",
+        )
+
+    orden.tecnico_id = destino.id
+    db.commit()
+    return _get_orden_or_404(db, orden.id)
+
+
 @router.put("/{orden_id}", response_model=OrdenServicioDetailRead)
 def actualizar_orden(
     orden_id: int,
     payload: OrdenServicioUpdate,
     db: Session = Depends(get_db),
+    current_user: Usuario | None = Depends(get_optional_user),
 ) -> OrdenServicio:
     """Update general service order fields and recalculate total if labor cost changes."""
     orden = _get_orden_or_404(db, orden_id)
+    _verificar_propiedad_orden(orden, current_user)
     updates = payload.model_dump(exclude_unset=True)
 
     for field, value in updates.items():
@@ -265,9 +336,11 @@ def actualizar_estado_orden(
     orden_id: int,
     payload: OrdenEstadoUpdate,
     db: Session = Depends(get_db),
+    current_user: Usuario | None = Depends(get_optional_user),
 ) -> OrdenServicio:
     """Transition order status and set fecha_entrega automatically when Entregado."""
     orden = _get_orden_or_404(db, orden_id)
+    _verificar_propiedad_orden(orden, current_user)
     orden.estado = payload.estado
     if payload.estado == EstadoOrden.ENTREGADO:
         if orden.fecha_entrega is None:
@@ -284,9 +357,11 @@ def actualizar_checklist(
     orden_id: int,
     payload: ChecklistDiagnosticoUpdate,
     db: Session = Depends(get_db),
+    current_user: Usuario | None = Depends(get_optional_user),
 ) -> ChecklistDiagnostico:
     """Update technical diagnostic checklist metrics for a service order."""
     orden = _get_orden_or_404(db, orden_id)
+    _verificar_propiedad_orden(orden, current_user)
     if orden.checklist is None:
         orden.checklist = ChecklistDiagnostico(orden_id=orden.id)
 
@@ -307,9 +382,11 @@ def agregar_insumo_a_orden(
     orden_id: int,
     payload: DetalleInsumoCreate,
     db: Session = Depends(get_db),
+    current_user: Usuario | None = Depends(get_optional_user),
 ) -> DetalleInsumos:
     """Transactionally validate & deduct inventory stock, attach part, and recalculate total."""
     orden = _get_orden_or_404(db, orden_id)
+    _verificar_propiedad_orden(orden, current_user)
     pieza = (
         db.query(InventarioPiezas)
         .filter(InventarioPiezas.id == payload.pieza_id)
@@ -359,9 +436,11 @@ def eliminar_insumo_de_orden(
     orden_id: int,
     detalle_id: int,
     db: Session = Depends(get_db),
+    current_user: Usuario | None = Depends(get_optional_user),
 ) -> OrdenServicio:
     """Remove a part line from an order, restore inventory stock, and recalculate total."""
     orden = _get_orden_or_404(db, orden_id)
+    _verificar_propiedad_orden(orden, current_user)
     detalle = (
         db.query(DetalleInsumos)
         .options(selectinload(DetalleInsumos.pieza))

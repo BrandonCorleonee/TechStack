@@ -4,18 +4,22 @@ import {
   ArrowsClockwise,
   Desktop,
   Laptop,
+  LockKey,
   MagnifyingGlass,
   Plus,
   SecurityCamera,
+  User,
   Wrench,
 } from "@phosphor-icons/react";
 import { ESTADOS_ORDEN, type EstadoOrden, type OrdenServicio } from "../types";
+import type { AuthUser } from "../api/client";
 import { formatCurrency } from "../lib/format";
 
 interface KanbanBoardProps {
   ordenes: OrdenServicio[];
   loading: boolean;
   error: string | null;
+  currentUser?: AuthUser | null;
   onRefresh: () => void;
   onAdvanceEstado: (ordenId: number, nextEstado: EstadoOrden) => Promise<void>;
   onSelectOrder: (ordenId: number) => void;
@@ -43,6 +47,7 @@ export function KanbanBoard({
   ordenes,
   loading,
   error,
+  currentUser,
   onRefresh,
   onAdvanceEstado,
   onSelectOrder,
@@ -59,7 +64,8 @@ export function KanbanBoard({
         o.folio.toLowerCase().includes(q) ||
         o.cliente.nombre.toLowerCase().includes(q) ||
         o.equipo.marca_modelo.toLowerCase().includes(q) ||
-        o.falla_reportada.toLowerCase().includes(q)
+        o.falla_reportada.toLowerCase().includes(q) ||
+        (o.tecnico?.nombre_completo.toLowerCase().includes(q) ?? false)
     );
   }, [ordenes, search]);
 
@@ -94,7 +100,7 @@ export function KanbanBoard({
             Tablero de Órdenes Activas
           </h1>
           <p className="text-sm text-zinc-400 mt-0.5">
-            Seguimiento operativo por estado del servicio técnico.
+            Seguimiento operativo y asignación exclusiva por técnico.
           </p>
         </div>
 
@@ -108,7 +114,7 @@ export function KanbanBoard({
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar folio, cliente o equipo"
+              placeholder="Buscar folio, cliente o técnico"
               aria-label="Buscar órdenes"
               className="w-60 pl-9 pr-3 py-2 text-sm rounded-md bg-zinc-900 border border-white/10 text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-emerald-500"
             />
@@ -186,6 +192,12 @@ export function KanbanBoard({
                     items.map((orden) => {
                       const nextEstado = getNextEstado(orden.estado);
                       const isAdvancing = advancingId === orden.id;
+                      const isLockedForMe =
+                        Boolean(orden.tecnico) &&
+                        Boolean(currentUser) &&
+                        orden.tecnico?.username !== currentUser?.username &&
+                        currentUser?.rol !== "admin";
+
                       return (
                         <article
                           key={orden.id}
@@ -216,6 +228,20 @@ export function KanbanBoard({
                             {orden.falla_reportada}
                           </p>
 
+                          {/* Responsable actual de la orden */}
+                          <div className="flex items-center gap-1.5 px-2 py-1 rounded bg-zinc-950/70 border border-white/5 text-[11px]">
+                            <User
+                              size={12}
+                              weight="fill"
+                              className={
+                                orden.tecnico ? "text-emerald-400 shrink-0" : "text-zinc-500 shrink-0"
+                              }
+                            />
+                            <span className="truncate text-zinc-300">
+                              {orden.tecnico ? orden.tecnico.nombre_completo : "Sin asignar"}
+                            </span>
+                          </div>
+
                           <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-2">
                             <button
                               type="button"
@@ -227,18 +253,28 @@ export function KanbanBoard({
                             </button>
 
                             {nextEstado && (
-                              <button
-                                type="button"
-                                disabled={isAdvancing}
-                                onClick={() => handleAdvance(orden)}
-                                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25 text-[11px] font-medium min-w-0 active:scale-[0.98] disabled:opacity-50 transition-colors"
-                                title={`Avanzar a ${nextEstado}`}
-                              >
-                                <span className="truncate">
-                                  {isAdvancing ? "Guardando..." : nextEstado}
+                              isLockedForMe ? (
+                                <span
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded bg-zinc-800/80 border border-white/10 text-zinc-500 text-[11px] font-medium"
+                                  title={`En trabajo por ${orden.tecnico?.nombre_completo}`}
+                                >
+                                  <LockKey size={11} />
+                                  Bloqueada
                                 </span>
-                                <ArrowRight size={11} className="shrink-0" />
-                              </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={isAdvancing}
+                                  onClick={() => handleAdvance(orden)}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25 text-[11px] font-medium min-w-0 active:scale-[0.98] disabled:opacity-50 transition-colors"
+                                  title={`Avanzar a ${nextEstado}`}
+                                >
+                                  <span className="truncate">
+                                    {isAdvancing ? "Guardando..." : nextEstado}
+                                  </span>
+                                  <ArrowRight size={11} className="shrink-0" />
+                                </button>
+                              )
                             )}
                           </div>
                         </article>

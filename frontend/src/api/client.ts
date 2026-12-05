@@ -12,11 +12,14 @@ import type {
   OrdenCreatePayload,
   OrdenServicio,
   PiezaCreatePayload,
+  Usuario,
+  UsuarioCreatePayload,
 } from "../types";
 
 export const API_BASE_URL = "http://127.0.0.1:8000";
 
 export interface AuthUser {
+  id?: number;
   username: string;
   nombre_completo: string;
   rol: string;
@@ -82,11 +85,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   health: () => request<{ status: string }>("/health"),
 
-  // Autenticación
+  // Autenticación y Equipo
   login: (username: string, password: string) =>
     request<LoginResponse>("/auth/login", {
       method: "POST",
       body: JSON.stringify({ username, password }),
+    }),
+  listUsuarios: () => request<Usuario[]>("/auth/usuarios"),
+  createUsuario: (payload: UsuarioCreatePayload) =>
+    request<Usuario>("/auth/usuarios", {
+      method: "POST",
+      body: JSON.stringify(payload),
     }),
 
   // Clientes
@@ -128,6 +137,11 @@ export const api = {
     request<OrdenServicio>(`/ordenes/${id}/estado`, {
       method: "PATCH",
       body: JSON.stringify({ estado }),
+    }),
+  transferirOrden: (id: number, nuevo_tecnico_id: number) =>
+    request<OrdenServicio>(`/ordenes/${id}/transferir`, {
+      method: "PATCH",
+      body: JSON.stringify({ nuevo_tecnico_id }),
     }),
   updateChecklist: (id: number, payload: ChecklistUpdatePayload) =>
     request<ChecklistDiagnostico>(`/ordenes/${id}/checklist`, {

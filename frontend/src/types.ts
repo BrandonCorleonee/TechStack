@@ -28,6 +28,20 @@ export const CATEGORIAS_PIEZA: CategoriaPieza[] = [
   "Consumibles",
 ];
 
+export interface Usuario {
+  id: number;
+  username: string;
+  nombre_completo: string;
+  rol: string;
+}
+
+export interface UsuarioCreatePayload {
+  username: string;
+  nombre_completo: string;
+  password: string;
+  rol?: string;
+}
+
 export interface Equipo {
   id: number;
   cliente_id: number;
@@ -83,6 +97,8 @@ export interface OrdenServicio {
   folio: string;
   cliente_id: number;
   equipo_id: number;
+  tecnico_id: number | null;
+  tecnico: Usuario | null;
   estado: EstadoOrden;
   falla_reportada: string;
   diagnostico_tecnico: string | null;

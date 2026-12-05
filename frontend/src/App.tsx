@@ -6,6 +6,7 @@ import { KanbanBoard } from './views/KanbanBoard'
 import IntakeForm from './views/IntakeForm'
 import TechDetail from './views/TechDetail'
 import InventoryTable from './views/InventoryTable'
+import TeamView from './views/TeamView'
 import LoginView from './views/LoginView'
 import { api, ApiError } from './api/client'
 import type { AuthUser } from './api/client'
@@ -28,7 +29,6 @@ export default function App() {
   const [lowStockCount, setLowStockCount] = useState(0)
   const [apiOnline, setApiOnline] = useState<boolean | null>(null)
 
-  // Ordenes state (owned here, passed to KanbanBoard)
   const [ordenes, setOrdenes] = useState<OrdenServicio[]>([])
   const [ordenesLoading, setOrdenesLoading] = useState(true)
   const [ordenesError, setOrdenesError] = useState<string | null>(null)
@@ -105,23 +105,22 @@ export default function App() {
     fetchOrdenes()
   }
 
-  // Find selected orden's folio for sidebar badge
   const selectedFolio = selectedOrdenId
     ? ordenes.find(o => o.id === selectedOrdenId)?.folio
     : undefined
 
   return (
-    <div className="flex min-h-[100dvh] bg-zinc-950 text-zinc-100">
+    <div className="flex flex-col md:flex-row min-h-[100dvh] bg-zinc-950 text-zinc-100">
       <Sidebar
         activeView={view}
         onNavigate={setView}
         lowStockCount={lowStockCount}
         apiOnline={apiOnline}
         selectedFolio={selectedFolio}
+        isAdmin={user.rol === 'admin'}
       />
 
       <main className="flex-1 md:ml-64 overflow-y-auto min-h-[100dvh]">
-        {/* Barra superior de sesión activa */}
         <header className="sticky top-0 z-20 flex items-center justify-end gap-3 px-6 py-2.5 bg-zinc-950/85 backdrop-blur border-b border-white/8">
           <div className="flex items-center gap-2 text-xs text-zinc-400">
             <UserCircle size={16} className="text-emerald-400" weight="fill" />
@@ -146,6 +145,7 @@ export default function App() {
               ordenes={ordenes}
               loading={ordenesLoading}
               error={ordenesError}
+              currentUser={user}
               onRefresh={fetchOrdenes}
               onAdvanceEstado={handleAdvanceEstado}
               onSelectOrder={handleSelectOrder}
@@ -164,7 +164,9 @@ export default function App() {
         {view === 'detail' && selectedOrdenId !== null && (
           <TechDetail
             ordenId={selectedOrdenId}
+            currentUser={user}
             onBack={() => setView('kanban')}
+            onOrderUpdated={fetchOrdenes}
           />
         )}
 
@@ -180,6 +182,10 @@ export default function App() {
 
         {view === 'inventory' && (
           <InventoryTable />
+        )}
+
+        {view === 'team' && user.rol === 'admin' && (
+          <TeamView />
         )}
       </main>
     </div>
