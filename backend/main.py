@@ -7,11 +7,13 @@ import logging
 from pathlib import Path
 import sys
 
-from fastapi import FastAPI, Request, status
+from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 # Allow running both `uvicorn main:app` from /backend and `uvicorn backend.main:app` from root
 CURRENT_DIR = Path(__file__).resolve().parent
@@ -19,10 +21,14 @@ if str(CURRENT_DIR) not in sys.path:
     sys.path.insert(0, str(CURRENT_DIR))
 
 try:
-    from .database import init_db
+    from .database import SessionLocal, get_db, init_db
+    from . import models
+    from .auth import create_access_token, ensure_default_admin, verify_password
     from .routers import clientes, equipos, inventario, ordenes
 except ImportError:
-    from database import init_db
+    from database import SessionLocal, get_db, init_db
+    import models
+    from auth import create_access_token, ensure_default_admin, verify_password
     from routers import clientes, equipos, inventario, ordenes
 
 logger = logging.getLogger("techstack.api")
@@ -32,6 +38,8 @@ logger = logging.getLogger("techstack.api")
 async def lifespan(_app: FastAPI):
     """Initialize database schema on startup."""
     init_db()
+    with SessionLocal() as db_init:
+        ensure_default_admin(db_init)
     yield
 
 
@@ -99,6 +107,37 @@ async def unhandled_exception_handler(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content={"detail": "Error interno del servidor."},
     )
+
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+@app.post("/auth/login", tags=["Autenticación"])
+def login(payload: LoginRequest, db: Session = Depends(get_db)):
+    """Authenticate technician/admin and return a signed JWT access token."""
+    user = (
+        db.query(models.Usuario)
+        .filter(models.Usuario.username == payload.username)
+        .first()
+    )
+    if not user or not verify_password(payload.password, user.hashed_password):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Usuario o contraseña incorrectos",
+        )
+
+    token = create_access_token({"sub": user.username, "rol": user.rol})
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "user": {
+            "username": user.username,
+            "nombre_completo": user.nombre_completo,
+            "rol": user.rol,
+        },
+    }
 
 
 @app.get("/health", tags=["Sistema"])

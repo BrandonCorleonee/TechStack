@@ -16,6 +16,18 @@ import type {
 
 export const API_BASE_URL = "http://127.0.0.1:8000";
 
+export interface AuthUser {
+  username: string;
+  nombre_completo: string;
+  rol: string;
+}
+
+export interface LoginResponse {
+  access_token: string;
+  token_type: string;
+  user: AuthUser;
+}
+
 export class ApiError extends Error {
   status: number;
   detail: string;
@@ -29,10 +41,12 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = localStorage.getItem("techstack_token");
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(init?.headers ?? {}),
     },
   });
@@ -67,6 +81,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   health: () => request<{ status: string }>("/health"),
+
+  // Autenticación
+  login: (username: string, password: string) =>
+    request<LoginResponse>("/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ username, password }),
+    }),
 
   // Clientes
   listClientes: (q?: string) => {
@@ -113,10 +134,7 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(payload),
     }),
-  addInsumoToOrden: (
-    ordenId: number,
-    payload: InsumoPayload
-  ) =>
+  addInsumoToOrden: (ordenId: number, payload: InsumoPayload) =>
     request<DetalleInsumo>(`/ordenes/${ordenId}/insumos`, {
       method: "POST",
       body: JSON.stringify(payload),

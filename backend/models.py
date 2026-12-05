@@ -273,3 +273,12 @@ class DetalleInsumos(Base):
 
     orden: Mapped[OrdenServicio] = relationship(back_populates="detalles_insumos")
     pieza: Mapped[InventarioPiezas] = relationship(back_populates="detalles_insumos")
+
+class Usuario(Base):
+    __tablename__ = "usuarios"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    username: Mapped[str] = mapped_column(String(50), unique=True, index=True, nullable=False)
+    nombre_completo: Mapped[str] = mapped_column(String(100), nullable=False)
+    rol: Mapped[str] = mapped_column(String(30), default="tecnico", nullable=False)
+    hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)

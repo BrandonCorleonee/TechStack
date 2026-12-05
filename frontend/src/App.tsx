@@ -1,14 +1,28 @@
 import { useState, useEffect, useCallback } from 'react'
+import { SignOut, UserCircle } from '@phosphor-icons/react'
 import { Sidebar } from './components/Sidebar'
 import type { AppView } from './components/Sidebar'
 import { KanbanBoard } from './views/KanbanBoard'
 import IntakeForm from './views/IntakeForm'
 import TechDetail from './views/TechDetail'
 import InventoryTable from './views/InventoryTable'
+import LoginView from './views/LoginView'
 import { api, ApiError } from './api/client'
+import type { AuthUser } from './api/client'
 import type { EstadoOrden, OrdenServicio } from './types'
 
 export default function App() {
+  const [user, setUser] = useState<AuthUser | null>(() => {
+    const saved = localStorage.getItem('techstack_user')
+    const token = localStorage.getItem('techstack_token')
+    if (!saved || !token) return null
+    try {
+      return JSON.parse(saved) as AuthUser
+    } catch {
+      return null
+    }
+  })
+
   const [view, setView] = useState<AppView>('kanban')
   const [selectedOrdenId, setSelectedOrdenId] = useState<number | null>(null)
   const [lowStockCount, setLowStockCount] = useState(0)
@@ -19,15 +33,28 @@ export default function App() {
   const [ordenesLoading, setOrdenesLoading] = useState(true)
   const [ordenesError, setOrdenesError] = useState<string | null>(null)
 
+  const handleLogout = useCallback(() => {
+    localStorage.removeItem('techstack_token')
+    localStorage.removeItem('techstack_user')
+    setUser(null)
+    setOrdenes([])
+    setSelectedOrdenId(null)
+    setView('kanban')
+  }, [])
+
   const fetchAlertas = useCallback(async () => {
     try {
       const alertas = await api.getAlertasStock()
       setLowStockCount(alertas.length)
       setApiOnline(true)
-    } catch {
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        handleLogout()
+        return
+      }
       setApiOnline(false)
     }
-  }, [])
+  }, [handleLogout])
 
   const fetchOrdenes = useCallback(async () => {
     setOrdenesLoading(true)
@@ -36,19 +63,31 @@ export default function App() {
       const data = await api.listOrdenes()
       setOrdenes(data)
     } catch (err) {
-      if (err instanceof ApiError) setOrdenesError(err.message)
-      else setOrdenesError('Error al cargar las ordenes.')
+      if (err instanceof ApiError) {
+        if (err.status === 401) {
+          handleLogout()
+          return
+        }
+        setOrdenesError(err.message)
+      } else {
+        setOrdenesError('Error al cargar las ordenes.')
+      }
     } finally {
       setOrdenesLoading(false)
     }
-  }, [])
+  }, [handleLogout])
 
   useEffect(() => {
+    if (!user) return
     fetchAlertas()
     fetchOrdenes()
     const id = setInterval(fetchAlertas, 30_000)
     return () => clearInterval(id)
-  }, [fetchAlertas, fetchOrdenes])
+  }, [user, fetchAlertas, fetchOrdenes])
+
+  if (!user) {
+    return <LoginView onLoginSuccess={setUser} />
+  }
 
   const handleSelectOrder = (ordenId: number) => {
     setSelectedOrdenId(ordenId)
@@ -82,6 +121,25 @@ export default function App() {
       />
 
       <main className="flex-1 md:ml-64 overflow-y-auto min-h-[100dvh]">
+        {/* Barra superior de sesión activa */}
+        <header className="sticky top-0 z-20 flex items-center justify-end gap-3 px-6 py-2.5 bg-zinc-950/85 backdrop-blur border-b border-white/8">
+          <div className="flex items-center gap-2 text-xs text-zinc-400">
+            <UserCircle size={16} className="text-emerald-400" weight="fill" />
+            <span className="text-zinc-200 font-medium">{user.nombre_completo}</span>
+            <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 font-mono text-[10px] uppercase">
+              {user.rol}
+            </span>
+          </div>
+          <button
+            onClick={handleLogout}
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-white/10 text-xs text-zinc-400 hover:text-red-400 hover:border-red-500/30 hover:bg-red-500/10 transition-colors"
+            title="Cerrar sesión"
+          >
+            <SignOut size={14} />
+            <span>Salir</span>
+          </button>
+        </header>
+
         {view === 'kanban' && (
           <div className="p-6">
             <KanbanBoard
